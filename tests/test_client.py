@@ -1,6 +1,6 @@
 """Unit tests for CalDAV client."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,6 +13,7 @@ from mcp_caldav.client import (
     _format_rrule,
     _parse_attendees,
     _parse_categories,
+    _parse_reminders,
 )
 
 
@@ -217,6 +218,74 @@ def test_caldav_client_create_event_with_attendees(mock_dav_client):
     assert "ATTENDEE" in saved_event
     assert "attendee1@example.com" in saved_event
     assert "attendee2@example.com" in saved_event
+    assert "ORGANIZER" in saved_event
+
+
+@patch("mcp_caldav.client.caldav.DAVClient")
+def test_caldav_client_update_event(mock_dav_client):
+    """Test updating an event with attendees and organizer."""
+    from icalendar import Event
+
+    mock_client_instance = MagicMock()
+    mock_principal = MagicMock()
+    mock_calendar = MagicMock()
+    mock_calendar.name = "Test Calendar"
+    mock_principal.calendars.return_value = [mock_calendar]
+    mock_client_instance.principal.return_value = mock_principal
+    mock_dav_client.return_value = mock_client_instance
+
+    client = CalDAVClient(
+        url="https://caldav.yandex.ru/",
+        username="test@example.com",
+        password="test-password",
+    )
+    client.connect()
+
+    event_component = Event()
+    event_component.add("UID", "test-uid")
+    event_component.add("SUMMARY", "Old Title")
+    event_component.add("DTSTART", datetime(2025, 1, 20, 14, 0))
+    event_component.add("DTEND", datetime(2025, 1, 20, 15, 0))
+
+    class DummyEvent:
+        def __init__(self, component):
+            self.icalendar_component = component
+            self.save_called = False
+            self.save_kwargs = None
+
+        def save(self, **kwargs):
+            self.save_called = True
+            self.save_kwargs = kwargs
+            return self
+
+    dummy_event = DummyEvent(event_component)
+    mock_calendar.date_search.return_value = [dummy_event]
+
+    result = client.update_event(
+        uid="test-uid",
+        calendar_index=0,
+        title="Updated Title",
+        reminders=[{"minutes_before": 10, "action": "DISPLAY", "description": "Ping"}],
+        attendees=[{"email": "attendee@example.com", "status": "NEEDS-ACTION"}],
+        organizer={"email": "organizer@example.com"},
+    )
+
+    assert result["success"] is True
+    assert dummy_event.save_called is True
+    assert dummy_event.save_kwargs["increase_seqno"] is True
+
+    updated_component = dummy_event.icalendar_component
+    assert str(updated_component.get("SUMMARY")) == "Updated Title"
+    alarms = [
+        component
+        for component in updated_component.subcomponents
+        if component.name == "VALARM"
+    ]
+    assert len(alarms) == 1
+    assert str(alarms[0].get("ACTION")) == "DISPLAY"
+    assert alarms[0].get("TRIGGER").dt == timedelta(minutes=-10)
+    assert updated_component.get("ATTENDEE") is not None
+    assert updated_component.get("ORGANIZER") is not None
 
 
 # Helper function tests
@@ -235,6 +304,26 @@ def test_escape_ical_text():
     )
     assert _escape_ical_text("") == ""
     assert _escape_ical_text(123) == "123"  # Non-string input
+
+
+def test_parse_reminders():
+    """Test parsing reminders from VALARM components."""
+    from icalendar import Alarm, Event
+
+    event = Event()
+    event.add("DTSTART", datetime(2025, 1, 20, 14, 0))
+
+    alarm = Alarm()
+    alarm.add("ACTION", "DISPLAY")
+    alarm.add("TRIGGER", timedelta(minutes=-15))
+    alarm.add("DESCRIPTION", "Reminder")
+    event.add_component(alarm)
+
+    reminders = _parse_reminders(event)
+    assert len(reminders) == 1
+    assert reminders[0]["minutes_before"] == 15
+    assert reminders[0]["action"] == "DISPLAY"
+    assert reminders[0]["description"] == "Reminder"
 
 
 def test_format_rrule():
