@@ -158,6 +158,32 @@ def caldav_get_events(
 
 
 @mcp.tool()
+def caldav_get_events_multi(
+    calendar_uids: list[str],
+    start: str,
+    end: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """Get events from multiple calendars in one call, grouped by calendar name.
+
+    This is the preferred way to fetch events from many calendars at once
+    (e.g. all family calendars for a daily digest). One tool call replaces N
+    individual caldav_get_events calls.
+
+    Args:
+        calendar_uids: List of calendar UIDs or names to fetch from.
+        start: Start of the range (ISO 8601, e.g. "2026-03-11T00:00:00+11:00").
+        end: End of the range (ISO 8601).
+
+    Returns:
+        Dict mapping calendar name to list of event dicts. Calendars with no
+        events appear as empty lists. Failed calendars include an error marker.
+    """
+    return _get_client().get_events_multi(
+        calendar_uids=calendar_uids, start=start, end=end,
+    )
+
+
+@mcp.tool()
 def caldav_get_today_events(calendar_uid: str | None = None) -> list[dict[str, Any]]:
     """Get all events for today (00:00 – 23:59 local UTC).
 

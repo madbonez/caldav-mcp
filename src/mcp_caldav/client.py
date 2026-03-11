@@ -248,6 +248,46 @@ class CalDAVClient:
                     events.append(_extract_event(comp))
         return events
 
+    def get_events_multi(
+        self,
+        calendar_uids: list[str],
+        start: str,
+        end: str,
+    ) -> dict[str, list[dict[str, Any]]]:
+        """Return events from multiple calendars in one call, grouped by calendar.
+
+        Args:
+            calendar_uids: List of calendar UIDs or names to fetch from.
+            start: Start of date range (ISO 8601).
+            end: End of date range (ISO 8601).
+
+        Returns:
+            Dict mapping calendar name to list of events. Calendars with no
+            events are included as empty lists. Failed calendars are included
+            with an error marker.
+        """
+        dtstart = _parse_datetime(start)
+        dtend = _parse_datetime(end)
+        self._connect()
+        result: dict[str, list[dict[str, Any]]] = {}
+        for uid in calendar_uids:
+            try:
+                cal = self._get_calendar_by_uid(uid)
+                cal_name = str(cal.name) if cal.name else uid
+                search_results = cal.search(
+                    start=dtstart, end=dtend, event=True, expand=True,
+                )
+                events = []
+                for obj in search_results:
+                    for comp in obj.icalendar_instance.subcomponents:
+                        if comp.name == "VEVENT":
+                            events.append(_extract_event(comp))
+                result[cal_name] = events
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to get events for calendar %s: %s", uid, exc)
+                result[uid] = [{"error": str(exc)}]
+        return result
+
     def get_today_events(self, calendar_uid: str | None = None) -> list[dict[str, Any]]:
         """Return all events for today across all calendars (or one calendar)."""
         now = datetime.now(tz=timezone.utc)
