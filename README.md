@@ -5,6 +5,10 @@ Universal MCP server for CalDAV protocol integration. Works with any CalDAV-comp
 > 📖 **Quick Start**: See [QUICKSTART.md](QUICKSTART.md) for a quick guide to get started with `uv`.
 > 🔧 **Cursor Setup**: See [CURSOR_SETUP.md](CURSOR_SETUP.md) for detailed Cursor IDE configuration instructions.
 
+## Hosted deployment
+
+A hosted deployment is available on [Fronteir AI](https://fronteir.ai/mcp/madbonez-caldav-mcp).
+
 ## Features
 
 - List available calendars
