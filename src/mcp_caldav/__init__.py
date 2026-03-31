@@ -50,6 +50,13 @@ logger = logging.getLogger("mcp-caldav")
 )
 @click.option("--caldav-username", help="CalDAV username")
 @click.option("--caldav-password", help="CalDAV password or app password")
+@click.option(
+    "--caldav-auth-type",
+    type=click.Choice(["basic", "kerberos"]),
+    default=None,
+    help="Authentication type (default: basic). "
+    "Use 'kerberos' for SPNEGO/Kerberos authentication (requires valid kinit ticket)",
+)
 def main(
     verbose: bool,
     env_file: str | None,
@@ -58,6 +65,7 @@ def main(
     caldav_url: str | None,
     caldav_username: str | None,
     caldav_password: str | None,
+    caldav_auth_type: str | None,
 ) -> None:
     """MCP CalDAV Server - Universal calendar functionality for MCP
 
@@ -87,6 +95,8 @@ def main(
         os.environ["CALDAV_USERNAME"] = caldav_username
     if caldav_password:
         os.environ["CALDAV_PASSWORD"] = caldav_password
+    if caldav_auth_type:
+        os.environ["CALDAV_AUTH_TYPE"] = caldav_auth_type
 
     from . import server
 
