@@ -26,6 +26,7 @@ async def test_server_lifespan():
             "url": "https://caldav.yandex.ru/",
             "username": "test@example.com",
             "password": "test-password",
+            "auth_type": "basic",
         }
         mock_client = MagicMock()
         mock_client_cls.return_value = mock_client
@@ -49,6 +50,58 @@ async def test_server_lifespan_no_credentials():
             "url": "https://caldav.yandex.ru/",
             "username": None,
             "password": None,
+            "auth_type": "basic",
+        }
+
+        mock_server = MagicMock()
+
+        async with server_lifespan(mock_server) as ctx:
+            assert isinstance(ctx, AppContext)
+            assert ctx.client is None
+            mock_logger.warning.assert_called()
+
+
+@pytest.mark.anyio
+async def test_server_lifespan_kerberos():
+    """Test the server_lifespan with Kerberos authentication."""
+    with (
+        patch("mcp_caldav.server.get_caldav_config") as mock_config,
+        patch("mcp_caldav.server.CalDAVClient") as mock_client_cls,
+    ):
+        mock_config.return_value = {
+            "url": "https://caldav.example.com/",
+            "username": "user@REALM",
+            "password": None,
+            "auth_type": "kerberos",
+        }
+        mock_client = MagicMock()
+        mock_client_cls.return_value = mock_client
+
+        mock_server = MagicMock()
+
+        async with server_lifespan(mock_server) as ctx:
+            assert isinstance(ctx, AppContext)
+            assert ctx.client is not None
+            mock_client_cls.assert_called_once_with(
+                url="https://caldav.example.com/",
+                username="user@REALM",
+                auth_type="kerberos",
+            )
+            mock_client.connect.assert_called_once()
+
+
+@pytest.mark.anyio
+async def test_server_lifespan_kerberos_no_url():
+    """Test the server_lifespan with Kerberos but no URL."""
+    with (
+        patch("mcp_caldav.server.get_caldav_config") as mock_config,
+        patch("mcp_caldav.server.logger") as mock_logger,
+    ):
+        mock_config.return_value = {
+            "url": None,
+            "username": None,
+            "password": None,
+            "auth_type": "kerberos",
         }
 
         mock_server = MagicMock()
@@ -73,6 +126,24 @@ def test_get_caldav_config():
         assert config["url"] == "https://test.example.com/"
         assert config["username"] == "test@example.com"
         assert config["password"] == "test-password"
+        assert config["auth_type"] == "basic"
+
+
+def test_get_caldav_config_kerberos():
+    """Test getting CalDAV configuration with Kerberos auth type."""
+    with patch.dict(
+        "os.environ",
+        {
+            "CALDAV_URL": "https://caldav.example.com/",
+            "CALDAV_AUTH_TYPE": "kerberos",
+        },
+        clear=True,
+    ):
+        config = get_caldav_config()
+        assert config["url"] == "https://caldav.example.com/"
+        assert config["auth_type"] == "kerberos"
+        assert config["username"] is None
+        assert config["password"] is None
 
 
 def test_get_caldav_config_yandex_env():
@@ -520,6 +591,7 @@ async def test_call_tool_no_client_missing_vars():
             "url": None,
             "username": "test@example.com",
             "password": None,
+            "auth_type": "basic",
         }
         result = await call_tool("caldav_list_calendars", {})
 

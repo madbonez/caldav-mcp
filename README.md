@@ -1,64 +1,53 @@
 # MCP CalDAV Server
 
-Universal MCP server for CalDAV protocol integration. Works with any CalDAV-compatible calendar server including Yandex Calendar, Google Calendar (via CalDAV), Nextcloud, ownCloud, Apple iCloud, and others.
+Universal MCP server for CalDAV protocol integration. Works with any CalDAV-compatible calendar server (Nextcloud, ownCloud, iCloud, Google, Yandex, etc.).
 
-> 📖 **Quick Start**: See [QUICKSTART.md](QUICKSTART.md) for a quick guide to get started with `uv`.
-> 🔧 **Cursor Setup**: See [CURSOR_SETUP.md](CURSOR_SETUP.md) for detailed Cursor IDE configuration instructions.
+Supports two modes d'authentification :
+- **Basic** : identifiant + mot de passe (ou app password)
+- **Kerberos** : authentification SPNEGO via ticket Kerberos (pour les environnements d'entreprise AD/FreeIPA)
 
-## Features
-
-- List available calendars
-- Create calendar events with reminders and attendees
-- Get events for today, week, or custom date range
-- Works with any CalDAV-compatible server (Yandex, Google, Nextcloud, ownCloud, iCloud, etc.)
+> See also: [QUICKSTART.md](QUICKSTART.md) | [CURSOR_SETUP.md](CURSOR_SETUP.md) | [PROVIDER_NOTES.md](PROVIDER_NOTES.md)
 
 ## Installation
 
-### Using uv (Recommended)
-
-First, install uv if you haven't already:
-
-**macOS/Linux:**
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-**Windows:**
-
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-
-Then install the project:
-
-```bash
-uv sync --dev
-```
-
-This will:
-
-- Create a virtual environment (`.venv`)
-- Install all dependencies including dev dependencies
-- Generate a `uv.lock` file
-
-### Using uvx (Run without installation)
-
-You can also run the server directly without installing it:
-
-```bash
-uvx mcp-caldav
-```
-
-### Using pip
+### With pip
 
 ```bash
 pip install -e .
 ```
 
+### With uv
+
+```bash
+uv sync --dev
+```
+
+### Kerberos support (optional)
+
+The `kerberos` extra adds `requests-kerberos` and its dependencies (~8 packages including `pyspnego`, `cryptography`, `gssapi`).
+
+```bash
+# System prerequisite (Debian/Ubuntu) :
+sudo apt install libkrb5-dev
+
+# Then install :
+pip install -e ".[kerberos]"
+# or
+uv sync --extra kerberos
+```
+
 ## Configuration
 
-Set the following environment variables:
+### Environment variables
+
+| Variable | Required | Description |
+|---|---|---|
+| `CALDAV_URL` | Always | CalDAV server URL |
+| `CALDAV_USERNAME` | Basic auth | Username |
+| `CALDAV_PASSWORD` | Basic auth | Password or app password |
+| `CALDAV_AUTH_TYPE` | No (default: `basic`) | `basic` or `kerberos` |
+
+### Basic authentication (default)
 
 ```bash
 export CALDAV_URL="https://caldav.example.com/"
@@ -66,36 +55,45 @@ export CALDAV_USERNAME="your-username"
 export CALDAV_PASSWORD="your-password"
 ```
 
-### CalDAV Server URLs
+### Kerberos authentication
 
-Common CalDAV server URLs:
+No password needed — uses your existing Kerberos ticket:
 
-- **Yandex Calendar**: `https://caldav.yandex.ru/`
-- **Google Calendar**: `https://apidata.googleusercontent.com/caldav/v2/` (requires OAuth setup)
-- **Nextcloud**: `https://your-domain.com/remote.php/dav/calendars/username/`
-- **ownCloud**: `https://your-domain.com/remote.php/dav/calendars/username/`
-- **Apple iCloud**: `https://caldav.icloud.com/` (requires app-specific password)
-- **FastMail**: `https://caldav.fastmail.com/dav/calendars/user/`
+```bash
+kinit your-username@YOUR.REALM   # obtain a ticket first
+export CALDAV_URL="https://caldav.example.com/path/to/calendars/"
+export CALDAV_AUTH_TYPE="kerberos"
+```
 
-**Note**: Some servers require app-specific passwords instead of regular passwords. Check your calendar provider's documentation for CalDAV setup instructions.
+### Common CalDAV server URLs
 
-## Usage
+| Provider | URL | Notes |
+|---|---|---|
+| Nextcloud | `https://host/remote.php/dav/calendars/user/` | |
+| ownCloud | `https://host/remote.php/dav/calendars/user/` | |
+| Apple iCloud | `https://caldav.icloud.com/` | App-specific password |
+| Google Calendar | `https://apidata.googleusercontent.com/caldav/v2` | App password required |
+| Yandex Calendar | `https://caldav.yandex.ru/` | Aggressive rate limiting |
+| FastMail | `https://caldav.fastmail.com/dav/calendars/user/` | |
 
-### IDE Integration (Cursor)
+## MCP Integration
 
-To use this MCP server in Cursor:
+This server works with any MCP-compatible client: **Claude Code**, **Claude Desktop**, **Cursor**, etc.
 
-1. Open Cursor Settings → Features → MCP Servers → + Add new global MCP server
-2. Add the following configuration:
+The configuration is a JSON file that tells the client how to start the server. It contains:
+- `command` : absolute path to the `mcp-caldav` binary in your virtualenv
+- `args` : CLI arguments (e.g. `--caldav-auth-type kerberos`)
+- `env` : environment variables (URL, credentials)
 
-**Using uvx (Recommended - no installation needed):**
+### Claude Code
+
+Create a `.mcp.json` file at the root of your project:
 
 ```json
 {
   "mcpServers": {
     "mcp-caldav": {
-      "command": "uvx",
-      "args": ["mcp-caldav"],
+      "command": "/absolute/path/to/.venv/bin/mcp-caldav",
       "env": {
         "CALDAV_URL": "https://caldav.example.com/",
         "CALDAV_USERNAME": "your-username",
@@ -106,112 +104,55 @@ To use this MCP server in Cursor:
 }
 ```
 
-**Using local installation (after `uv sync` or `pip install`):**
+Then restart Claude Code in the same directory. The MCP server will be loaded automatically.
+
+For Kerberos auth, obtain a ticket first (`kinit`), then:
 
 ```json
 {
   "mcpServers": {
     "mcp-caldav": {
-      "command": "mcp-caldav",
+      "command": "/absolute/path/to/.venv/bin/mcp-caldav",
+      "args": ["--caldav-auth-type", "kerberos"],
       "env": {
-        "CALDAV_URL": "https://caldav.example.com/",
-        "CALDAV_USERNAME": "your-username",
-        "CALDAV_PASSWORD": "your-password"
+        "CALDAV_URL": "https://caldav.example.com/path/to/calendars/"
       }
     }
   }
 }
 ```
 
-**Using local development version:**
+> **Note** : The Kerberos ticket must be valid before starting Claude Code. The `KRB5CCNAME` environment variable is inherited automatically.
 
-```json
-{
-  "mcpServers": {
-    "mcp-caldav": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/caldav", "mcp-caldav"],
-      "env": {
-        "CALDAV_URL": "https://caldav.example.com/",
-        "CALDAV_USERNAME": "your-username",
-        "CALDAV_PASSWORD": "your-password"
-      }
-    }
-  }
-}
-```
+### Claude Desktop
 
-**Example for Yandex Calendar:**
+Add the same configuration block in `~/.claude/claude_desktop_config.json`.
 
-```json
-{
-  "mcpServers": {
-    "mcp-caldav": {
-      "command": "uvx",
-      "args": ["mcp-caldav"],
-      "env": {
-        "CALDAV_URL": "https://caldav.yandex.ru/",
-        "CALDAV_USERNAME": "your-username@yandex.ru",
-        "CALDAV_PASSWORD": "your-app-password"
-      }
-    }
-  }
-}
-```
+### Cursor
 
-> **⚠️ Note**: Yandex Calendar has aggressive rate limiting (60 seconds per MB since 2021).
-> Write operations (create/update/delete) may experience 504 timeouts, so space out requests and introduce manual delays.
-> For write-heavy workloads, consider using Google Calendar or Nextcloud instead.
-> See [PROVIDER_NOTES.md](PROVIDER_NOTES.md) for details.
->
-> **Testing status**: End-to-end tests currently run only against Yandex Calendar. Other CalDAV providers follow the same protocol and should work, but they have not been integration-tested yet.
+1. Open Cursor Settings > Features > MCP Servers > + Add new global MCP server
+2. Use the same JSON configuration as above.
 
-**Example for Nextcloud:**
+See [CURSOR_SETUP.md](CURSOR_SETUP.md) for detailed instructions.
 
-```json
-{
-  "mcpServers": {
-    "mcp-caldav": {
-      "command": "uvx",
-      "args": ["mcp-caldav"],
-      "env": {
-        "CALDAV_URL": "https://your-domain.com/remote.php/dav/calendars/username/",
-        "CALDAV_USERNAME": "your-username",
-        "CALDAV_PASSWORD": "your-password"
-      }
-    }
-  }
-}
-```
+### CLI (standalone)
 
-### As MCP Server
-
-The server can be used with MCP-compatible clients:
-
-**Using uv (after `uv sync`):**
+The server can also be run directly:
 
 ```bash
-uv run mcp-caldav
+# Basic auth
+mcp-caldav --caldav-url "https://..." \
+           --caldav-username "user" \
+           --caldav-password "pass"
+
+# Kerberos auth
+mcp-caldav --caldav-url "https://..." --caldav-auth-type kerberos
+
+# With debug logging
+mcp-caldav --caldav-url "https://..." -vv
 ```
 
-**Note:** `uvx` works only with published packages from PyPI. For local development, use `uv run mcp-caldav` after `uv sync`.
-
-**Using pip (after installation):**
-
-```bash
-mcp-caldav
-```
-
-Or with custom options:
-
-```bash
-uv run mcp-caldav --caldav-url "https://caldav.example.com/" \
-                   --caldav-username "your-username" \
-                   --caldav-password "your-password" \
-                   --verbose
-```
-
-### Available Tools
+## Available Tools
 
 **Basic Operations:**
 

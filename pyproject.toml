@@ -12,6 +12,11 @@ dependencies = [
     "pydantic>=2.10.6",
 ]
 
+[project.optional-dependencies]
+kerberos = [
+    "requests-kerberos>=0.14.0",
+]
+
 [project.scripts]
 mcp-caldav = "mcp_caldav:main"
 

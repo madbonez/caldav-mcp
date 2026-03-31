@@ -27,8 +27,23 @@ def test_caldav_client_init():
     assert client.url == "https://caldav.yandex.ru/"
     assert client.username == "test@example.com"
     assert client.password == "test-password"
+    assert client.auth_type == "basic"
     assert client.client is None
     assert client.principal is None
+
+
+def test_caldav_client_init_kerberos():
+    """Test CalDAV client initialization with Kerberos auth."""
+    client = CalDAVClient(
+        url="https://caldav.example.com/",
+        username="user@REALM",
+        auth_type="kerberos",
+    )
+
+    assert client.url == "https://caldav.example.com/"
+    assert client.username == "user@REALM"
+    assert client.password is None
+    assert client.auth_type == "kerberos"
 
 
 @patch("mcp_caldav.client.caldav.DAVClient")
@@ -55,6 +70,45 @@ def test_caldav_client_connect(mock_dav_client):
         username="test@example.com",
         password="test-password",
     )
+
+
+@patch("mcp_caldav.client.caldav.DAVClient")
+def test_caldav_client_connect_kerberos(mock_dav_client):
+    """Test CalDAV client connection with Kerberos."""
+    mock_client_instance = MagicMock()
+    mock_principal = MagicMock()
+    mock_client_instance.principal.return_value = mock_principal
+    mock_dav_client.return_value = mock_client_instance
+
+    mock_krb_auth = MagicMock()
+
+    client = CalDAVClient(
+        url="https://caldav.example.com/",
+        username="user@REALM",
+        auth_type="kerberos",
+    )
+
+    with patch.object(client, "_get_kerberos_auth", return_value=mock_krb_auth):
+        result = client.connect()
+
+    assert result is True
+    mock_dav_client.assert_called_once_with(
+        url="https://caldav.example.com/",
+        username="user@REALM",
+        auth=mock_krb_auth,
+    )
+
+
+def test_caldav_client_kerberos_import_error():
+    """Test that missing requests-kerberos raises ImportError."""
+    client = CalDAVClient(
+        url="https://caldav.example.com/",
+        auth_type="kerberos",
+    )
+
+    with patch.dict("sys.modules", {"requests_kerberos": None}):
+        with pytest.raises(ImportError, match="requests-kerberos"):
+            client._get_kerberos_auth()
 
 
 @patch("mcp_caldav.client.caldav.DAVClient")

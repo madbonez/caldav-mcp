@@ -293,33 +293,54 @@ class CalDAVClient:
     def __init__(
         self,
         url: str,
-        username: str,
-        password: str,
+        username: str | None = None,
+        password: str | None = None,
+        auth_type: str = "basic",
     ):
         """
         Initialize CalDAV client.
 
         Args:
             url: CalDAV server URL (e.g., "https://caldav.example.com/")
-            username: Username for authentication
-            password: Password or app password for authentication
+            username: Username for authentication (required for basic auth)
+            password: Password or app password for authentication (required for basic auth)
+            auth_type: Authentication type: 'basic' or 'kerberos'
         """
         self.url = url
         self.username = username
         self.password = password
+        self.auth_type = auth_type.lower()
         self.client: Any | None = None
         self.principal: Any | None = None
         # Detect Yandex Calendar for special handling
         self.is_yandex = "yandex.ru" in url.lower() or "yandex.com" in url.lower()
 
+    def _get_kerberos_auth(self) -> Any:
+        """Get Kerberos authentication handler."""
+        try:
+            from requests_kerberos import HTTPKerberosAuth, OPTIONAL
+        except ImportError as err:
+            raise ImportError(
+                "requests-kerberos is required for Kerberos authentication. "
+                "Install it with: pip install mcp-caldav[kerberos]"
+            ) from err
+        return HTTPKerberosAuth(mutual_authentication=OPTIONAL)
+
     def connect(self) -> bool:
         """Connect to CalDAV server."""
         try:
-            self.client = caldav.DAVClient(
-                url=self.url,
-                username=self.username,
-                password=self.password,
-            )
+            if self.auth_type == "kerberos":
+                self.client = caldav.DAVClient(
+                    url=self.url,
+                    username=self.username,
+                    auth=self._get_kerberos_auth(),
+                )
+            else:
+                self.client = caldav.DAVClient(
+                    url=self.url,
+                    username=self.username,
+                    password=self.password,
+                )
             self.principal = self.client.principal()
             return True
         except Exception as e:

@@ -33,6 +33,7 @@ def get_caldav_config() -> dict[str, str | None]:
         or os.getenv("YANDEX_USERNAME"),  # Backward compatibility
         "password": os.getenv("CALDAV_PASSWORD")
         or os.getenv("YANDEX_PASSWORD"),  # Backward compatibility
+        "auth_type": os.getenv("CALDAV_AUTH_TYPE", "basic"),  # 'basic' or 'kerberos'
     }
 
 
@@ -43,11 +44,27 @@ async def server_lifespan(server: Server) -> AsyncIterator[AppContext]:  # noqa:
 
     try:
         client = None
-        if config["url"] and config["username"] and config["password"]:
+        auth_type = config.get("auth_type", "basic") or "basic"
+        is_kerberos = auth_type.lower() == "kerberos"
+
+        # Kerberos auth requires only URL; basic auth requires URL + username + password
+        if is_kerberos and config["url"]:
+            client = CalDAVClient(
+                url=config["url"],
+                username=config["username"],
+                auth_type="kerberos",
+            )
+            client.connect()
+            logger.info(
+                f"Connected to CalDAV server: {config['url']} "
+                f"using Kerberos authentication"
+            )
+        elif config["url"] and config["username"] and config["password"]:
             client = CalDAVClient(
                 url=config["url"],
                 username=config["username"],
                 password=config["password"],
+                auth_type="basic",
             )
             client.connect()
             logger.info(
@@ -58,10 +75,11 @@ async def server_lifespan(server: Server) -> AsyncIterator[AppContext]:  # noqa:
             missing = []
             if not config["url"]:
                 missing.append("CALDAV_URL")
-            if not config["username"]:
-                missing.append("CALDAV_USERNAME")
-            if not config["password"]:
-                missing.append("CALDAV_PASSWORD")
+            if not is_kerberos:
+                if not config["username"]:
+                    missing.append("CALDAV_USERNAME")
+                if not config["password"]:
+                    missing.append("CALDAV_PASSWORD")
             logger.warning(
                 f"CalDAV not configured. Missing: {', '.join(missing)}. "
                 "Set these environment variables to enable calendar functionality."
@@ -376,17 +394,25 @@ async def call_tool(name: str, arguments: Any) -> Sequence[TextContent]:
 
     if not ctx or not ctx.client:
         config = get_caldav_config()
+        auth_type = config.get("auth_type", "basic") or "basic"
+        is_kerberos = auth_type.lower() == "kerberos"
         missing = []
         if not config.get("url"):
             missing.append("CALDAV_URL")
-        if not config.get("username"):
-            missing.append("CALDAV_USERNAME")
-        if not config.get("password"):
-            missing.append("CALDAV_PASSWORD")
+        if not is_kerberos:
+            if not config.get("username"):
+                missing.append("CALDAV_USERNAME")
+            if not config.get("password"):
+                missing.append("CALDAV_PASSWORD")
 
         message = "CalDAV client not configured."
         if missing:
             message += f" Missing variables: {', '.join(missing)}."
+        elif is_kerberos:
+            message += (
+                " Kerberos authentication failed. "
+                "Ensure you have a valid Kerberos ticket (kinit)."
+            )
         else:
             message += (
                 " Please configure CALDAV_URL, CALDAV_USERNAME, and CALDAV_PASSWORD."
